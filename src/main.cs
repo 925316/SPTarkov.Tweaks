@@ -10,6 +10,7 @@ using SPTarkov.Server.Core.Models.Eft.Hideout;
 using SPTarkov.Server.Core.Models.Spt.Config;
 using SPTarkov.Server.Core.Models.Spt.Mod;
 using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
 using System.Text.Json.Nodes;
 using DamageEffectType = SPTarkov.Server.Core.Models.Enums.DamageEffectType;
 
@@ -21,8 +22,8 @@ public record ModMetadata : IModMetadata
     public string Name { get; init; } = "Speedloader";
     public string Author { get; init; } = "Bela";
     public List<string>? Contributors { get; init; }
-    public SemanticVersioning.Version Version { get; init; } = new("1.2.4");
-    public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.2");
+    public SemanticVersioning.Version Version { get; init; } = new("1.3.0");
+    public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
     public List<string>? Incompatibilities { get; init; }
     public Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; }
     public string? Url { get; init; } = "https://github.com/925316/SPTarkov.Tweaks";
@@ -101,22 +102,19 @@ public class Main(
             var mult = GetConfig("GrowthTweaks", "Multiplier", 2.5);
 
             // Skill progress rates
-            globals.WeaponSkillProgressRate *= mult;
             globals.SkillsSettings.WeaponSkillProgressRate *= mult;
             globals.SkillsSettings.SkillProgressRate *= mult;
 
             // Experience gains
             var exp = globals.Exp;
-            exp.Heal.ExpForHeal = Math.Round(exp.Heal.ExpForHeal * mult);
-            exp.Heal.ExpForEnergy = Math.Round(exp.Heal.ExpForEnergy * mult);
-            exp.Heal.ExpForHydration = Math.Round(exp.Heal.ExpForHydration * mult);
+            exp.Heal.ExperienceForHeal = Math.Round(exp.Heal.ExperienceForHeal * mult);
+            exp.Heal.ExperienceForEnergy = Math.Round(exp.Heal.ExperienceForEnergy * mult);
+            exp.Heal.ExperienceForHydration = Math.Round(exp.Heal.ExperienceForHydration * mult);
 
             exp.Kill.VictimLevelExperience = Math.Round(exp.Kill.VictimLevelExperience * mult);
             exp.Kill.VictimBotLevelExperience = Math.Round(exp.Kill.VictimBotLevelExperience * mult);
-            exp.Kill.ExperienceOnDamageAllHealth = Math.Round(exp.Kill.ExperienceOnDamageAllHealth * mult);
-            exp.Kill.BotExperienceOnDamageAllHealth = Math.Round(exp.Kill.BotExperienceOnDamageAllHealth * mult);
-            exp.Kill.PmcExperienceOnDamageAllHealth = Math.Round(exp.Kill.PmcExperienceOnDamageAllHealth * mult);
-            exp.Kill.HeadShotMultiplier *= mult;
+            exp.Kill.BotExpOnDamageAllHealth = Math.Round(exp.Kill.BotExpOnDamageAllHealth * mult);
+            exp.Kill.PmcExpOnDamageAllHealth = Math.Round(exp.Kill.PmcExpOnDamageAllHealth * mult);
             exp.Kill.BotHeadShotMultiplier *= mult;
             exp.Kill.PmcHeadShotMultiplier *= mult;
 
@@ -125,22 +123,19 @@ public class Main(
             exp.MatchEnd.RunnerMultiplier *= mult;
             exp.MatchEnd.LeftMultiplier *= mult;
             exp.MatchEnd.KilledMultiplier *= mult;
-            exp.MatchEnd.SurvivedExperienceReward = (int)Math.Round(exp.MatchEnd.SurvivedExperienceReward * mult);
-            exp.MatchEnd.MiaExperienceReward = (int)Math.Round(exp.MatchEnd.MiaExperienceReward * mult);
-            exp.MatchEnd.RunnerExperienceReward = (int)Math.Round(exp.MatchEnd.RunnerExperienceReward * mult);
-            exp.MatchEnd.TransitExperienceReward = Math.Round(exp.MatchEnd.TransitExperienceReward * mult);
+            exp.MatchEnd.SurvivedExpReward = Math.Round(exp.MatchEnd.SurvivedExpReward * mult);
+            exp.MatchEnd.MiaExpReward = Math.Round(exp.MatchEnd.MiaExpReward * mult);
+            exp.MatchEnd.RunnerExpReward = Math.Round(exp.MatchEnd.RunnerExpReward * mult);
+            exp.MatchEnd.TransitExpReward = Math.Round(exp.MatchEnd.TransitExpReward * mult);
 
             exp.TriggerMult = Math.Round(exp.TriggerMult * mult);
-            exp.ExpForLevelOneDogtag *= mult;
-            exp.ExpForLockedDoorOpen = (int)Math.Round(exp.ExpForLockedDoorOpen * mult);
-            exp.ExpForLockedDoorBreach = (int)Math.Round(exp.ExpForLockedDoorBreach * mult);
+            exp.ExperienceForLevelOneDogtag *= mult;
+            exp.ExperienceForLockedDoorOpen = Math.Round(exp.ExperienceForLockedDoorOpen * mult);
+            exp.ExperienceForLockedDoorBreach = Math.Round(exp.ExperienceForLockedDoorBreach * mult);
 
-            if (exp.LootAttempts is { } lootAttempts)
+            foreach (var lootAttempt in exp.LootAttempts)
             {
-                foreach (var lootAttempt in lootAttempts)
-                {
-                    lootAttempt.ExperiencePoints *= mult;
-                }
+                lootAttempt.KExp *= mult;
             }
 
             applied.Add($"Growth x{mult}");
@@ -159,9 +154,9 @@ public class Main(
             {
                 foreach (var item in items.Values)
                 {
-                    if (item.Parent == m_ammoParentId && item.Properties is { } properties && properties.StackMaxSize is int maxStack)
+                    if (item.Parent == m_ammoParentId)
                     {
-                        properties.StackMaxSize = (int)Math.Min(int.MaxValue, (long)maxStack * stackMult);
+                        item.Properties.StackMaxSize = (int)Math.Min(int.MaxValue, (long)item.Properties.StackMaxSize * stackMult);
                     }
                 }
             }
@@ -175,12 +170,14 @@ public class Main(
 
             foreach (var location in locationTable.GetDictionary().Values)
             {
-                if (location?.Base is not { } raidBase)
+                var raidBase = location?.Base;
+
+                if (raidBase is null)
                 {
                     continue;
                 }
 
-                // exit_access_time is unused by the client and is therefore never written
+                // exit_access_time is deliberately not written: unused by the 0.16.9.5 client, not re-checked on 1.3.5
                 raidBase.EscapeTimeLimit = raidMinutes;
                 raidBase.EscapeTimeLimitCoop = raidMinutes;
                 raidBase.EscapeTimeLimitPVE = raidMinutes;
@@ -196,9 +193,9 @@ public class Main(
 
             foreach (var (id, container) in items)
             {
-                if (container.Properties is { IsSecured: true } properties && id != m_purseItemId)
+                if (container.Properties.IsSecured == true && id != m_purseItemId)
                 {
-                    properties.Weight = containerWeightKg;
+                    container.Properties.Weight = containerWeightKg;
                     containerCount++;
                 }
             }
@@ -241,9 +238,9 @@ public class Main(
                 {
                     foreach (var currencyId in currencies)
                     {
-                        if (items.TryGetValue(currencyId, out var currency) && currency.Properties is { } currencyProperties)
+                        if (items.TryGetValue(currencyId, out var currency))
                         {
-                            currencyProperties.StackMaxSize *= stackMult;
+                            currency.Properties.StackMaxSize = (int)Math.Min(int.MaxValue, (long)currency.Properties.StackMaxSize * stackMult);
                         }
                     }
                 }
@@ -263,13 +260,13 @@ public class Main(
             }
         }
 
-        if (GetConfig("PropitalTweaks", "Enabled", false)
-            && items.TryGetValue(m_propitalItemId, out var propital)
-            && propital.Properties is { } propitalProperties)
+        if (GetConfig("PropitalTweaks", "Enabled", false) && items.TryGetValue(m_propitalItemId, out var propital))
         {
             var uses = Math.Max(1, GetConfig("PropitalTweaks", "Uses", 9));
             var effectSeconds = Math.Max(30d, GetConfig("PropitalTweaks", "EffectSeconds", 300d));
             var tailDelay = Math.Max(0d, effectSeconds - 30d);
+
+            var propitalProperties = propital.Properties;
 
             // Charges: a zero hpResourceRate makes each use cost exactly one charge instead of hp
             propitalProperties.MaxHpResource = uses;
@@ -303,12 +300,11 @@ public class Main(
         {
             var bulletId = GetConfig("ExplosiveBulletTweaks", "BulletId", m_defaultExplosiveBulletId);
 
-            if (!bulletId.IsValidMongoId())
+            if (!bulletId.TryParseMongoId(out var bulletMongoId))
             {
                 logger.Warning($"[Speedloader]: ExplosiveBulletTweaks.BulletId '{bulletId}' is not a valid 24-char item id, skipped.");
             }
-            else if (!items.TryGetValue(new MongoId(bulletId), out var explosiveBullet)
-                || explosiveBullet.Properties is not { } bulletProperties)
+            else if (!items.TryGetValue(bulletMongoId, out var explosiveBullet))
             {
                 logger.Warning($"[Speedloader]: ExplosiveBulletTweaks.BulletId '{bulletId}' has no item template, skipped.");
             }
@@ -318,14 +314,16 @@ public class Main(
             }
             else
             {
+                var bulletProperties = explosiveBullet.Properties;
+
                 bulletProperties.HasGrenaderComponent = true;
                 bulletProperties.ExplosionStrength = 120;
                 bulletProperties.ExplosionType = "smallgrenade_expl";
-                bulletProperties.FuzeArmTimeSec = 0.01;
+                bulletProperties.FuzeArmTimeSec = 0.005;
                 bulletProperties.MinExplosionDistance = 2;
                 bulletProperties.MaxExplosionDistance = 5;
                 bulletProperties.Contusion = new Vector3(1.5f, 6f, 9f);
-                bulletProperties.FragmentsCount = 5;
+                bulletProperties.FragmentsCount = 30;
                 bulletProperties.ShowHitEffectOnExplode = false;
                 applied.Add($"Explosive {explosiveBullet.Name ?? bulletId}");
             }
@@ -351,27 +349,21 @@ public class Main(
 
         var production = hideoutTable.Production;
 
-        if (production.Recipes is { } recipes)
+        foreach (var recipe in production.Recipes)
         {
-            foreach (var recipe in recipes)
+            if (recipe.ProductionTime > cap)
             {
-                if (recipe.ProductionTime is double craftTime && craftTime > cap)
-                {
-                    recipe.ProductionTime = cap;
-                    capped++;
-                }
+                recipe.ProductionTime = cap;
+                capped++;
             }
         }
 
-        if (production.ScavRecipes is { } scavRecipes)
+        foreach (var scavRecipe in production.ScavRecipes)
         {
-            foreach (var scavRecipe in scavRecipes)
+            if (scavRecipe.ProductionTime > cap)
             {
-                if (scavRecipe.ProductionTime is double craftTime && craftTime > cap)
-                {
-                    scavRecipe.ProductionTime = cap;
-                    capped++;
-                }
+                scavRecipe.ProductionTime = cap;
+                capped++;
             }
         }
 
@@ -384,15 +376,12 @@ public class Main(
             capped++;
         }
 
-        if (cultistCircle.DirectRewards is { } directRewards)
+        foreach (var directReward in cultistCircle.DirectRewards)
         {
-            foreach (var directReward in directRewards)
+            if (directReward.CraftTimeSeconds > cap)
             {
-                if (directReward.CraftTimeSeconds > cap)
-                {
-                    directReward.CraftTimeSeconds = cap;
-                    capped++;
-                }
+                directReward.CraftTimeSeconds = cap;
+                capped++;
             }
         }
 
@@ -410,20 +399,15 @@ public class Main(
 
         foreach (var stage in area.Stages.Values)
         {
-            if (stage.ConstructionTime is double buildTime && buildTime > cap)
+            if (stage.ConstructionTime > cap)
             {
                 stage.ConstructionTime = cap;
                 capped++;
             }
 
-            if (stage.Improvements is null)
-            {
-                continue;
-            }
-
             foreach (var improvement in stage.Improvements)
             {
-                if (improvement.ImprovementTime is double improveTime && improveTime > cap)
+                if (improvement.ImprovementTime > cap)
                 {
                     improvement.ImprovementTime = cap;
                     capped++;
@@ -467,9 +451,9 @@ public class Main(
         return result;
     }
 
-    private static Buff CreateBuff(string buffType, double duration, double value = 0, string skillName = "", double delay = 0)
+    private static StimulatorBuff CreateBuff(string buffType, double duration, double value = 0, string skillName = "", double delay = 0)
     {
-        return new Buff
+        return new StimulatorBuff
         {
             BuffType = buffType,
             Chance = 1,
